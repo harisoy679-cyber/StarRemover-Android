@@ -12,3 +12,5 @@ Hemat daya / suhu:
 - Untuk tambahan ringan: gunakan model FP16/INT8 jika tersedia.
 
 Catatan: model ONNX tidak disertakan. Kompatibilitas ukuran input, layout tensor, dan normalisasi tetap bergantung pada model yang dipilih.
+
+Build APK otomatis dijalankan melalui GitHub Actions setiap ada push ke branch utama.
