@@ -29,7 +29,9 @@ class StarRemover private constructor(
         val s = if (nchw) inShape[2] else inShape[1]
         if (s > 0) s.toInt() else 256
     }
-    private val margin = minOf(32, tile / 8)
+    // Discard a wider border around each inference tile to avoid edge artifacts.
+    // For a 256px model this uses a 64px safe border and a 128px stride.
+    private val margin = minOf(64, tile / 4)
     private val stride = tile - 2 * margin
 
     fun process(
