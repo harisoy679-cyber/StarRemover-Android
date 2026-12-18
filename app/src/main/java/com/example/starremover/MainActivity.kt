@@ -23,6 +23,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -37,7 +41,9 @@ import java.util.concurrent.CancellationException
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { App() } }
+        window.statusBarColor = android.graphics.Color.rgb(11, 16, 24)
+        window.navigationBarColor = android.graphics.Color.rgb(11, 16, 24)
+        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF63D6E5), secondary = Color(0xFF63D6E5), background = Color(0xFF0B1018), surface = Color(0xFF151E2A), onSurface = Color(0xFFF2F6FA), onBackground = Color(0xFFF2F6FA), surfaceVariant = Color(0xFF1B2837), onSurfaceVariant = Color(0xFF9AAABD))) { App() } }
     }
 }
 
@@ -161,17 +167,17 @@ fun App() {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).statusBarsPadding(),
+        Modifier.fillMaxSize().background(Color(0xFF0B1018)).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp).statusBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Star Remover (ONNX)", style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Box(Modifier.size(48.dp).background(Color(0xFF1B2837), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) { Text("✦", color = Color(0xFF63D6E5), style = MaterialTheme.typography.headlineMedium) }; Column(Modifier.weight(1f)) { Text("STAR REMOVER", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp); Text("Astrophotography image tool", style = MaterialTheme.typography.labelSmall, color = Color(0xFF9AAABD)) }; Text(if (modelReady) "READY" else "SETUP", color = Color(0xFF63D6E5), style = MaterialTheme.typography.labelSmall) }
         OutlinedButton(onClick = { pickModel.launch(arrayOf("*/*")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text(if (modelReady) "Model terpasang · ganti model .onnx" else "1. Pilih file model StarNet (.onnx)")
         }
         OutlinedButton(onClick = { pickImage.launch("image/*") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text("2. Pilih gambar astro")
         }
-        Text("Mode daya", style = MaterialTheme.typography.labelLarge)
+        Text("MODE PERFORMA", style = MaterialTheme.typography.labelLarge, color = Color(0xFF63D6E5), fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Profile.values().forEach { p ->
                 FilterChip(selected = profile == p, onClick = { profile = p }, enabled = !busy, label = { Text(p.label) })
@@ -188,11 +194,11 @@ fun App() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = starsOnly, onCheckedChange = { starsOnly = it }, enabled = !busy)
             Spacer(Modifier.width(8.dp))
-            Text("Keluarkan stars-only")
+            Text("Ekspor stars-only", fontWeight = FontWeight.Medium)
         }
         if (!busy) {
             Button(onClick = { run() }, enabled = modelReady && imageUri != null, modifier = Modifier.fillMaxWidth()) {
-                Text("3. Hapus bintang")
+                Text("Hapus bintang", fontWeight = FontWeight.Bold)
             }
         } else {
             Button(
