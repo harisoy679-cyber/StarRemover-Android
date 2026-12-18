@@ -68,16 +68,90 @@ private fun decodeCapped(ctx: Context, uri: Uri): Pair<Bitmap, Int> {
     return bmp to sample
 }
 
-private fun saveToGallery(ctx: Context, bmp: Bitmap, name: String): Boolean {
+private enum class ExportFormat(val label: String, val extension: String, val mime: String) {
+    PNG("PNG", "png", "image/png"),
+    JPEG("JPEG", "jpg", "image/jpeg"),
+    TIFF("TIFF", "tif", "image/tiff")
+}
+
+private fun saveToGallery(ctx: Context, bmp: Bitmap, name: String, format: ExportFormat): Boolean {
     val values = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
-        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        put(MediaStore.Images.Media.DISPLAY_NAME, "$name.${format.extension}")
+        put(MediaStore.Images.Media.MIME_TYPE, format.mime)
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/StarRemover")
     }
     val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-    ctx.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    return true
+    return try {
+        val output = ctx.contentResolver.openOutputStream(uri) ?: return false
+        output.use {
+            when (format) {
+                ExportFormat.PNG -> bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+                ExportFormat.JPEG -> bmp.compress(Bitmap.CompressFormat.JPEG, 95, it)
+                ExportFormat.TIFF -> writeTiffRgb8(bmp, it)
+            }
+        }
+        true
+    } catch (e: Throwable) {
+        ctx.contentResolver.delete(uri, null, null)
+        throw e
+    }
 }
+
+/** Writes a baseline little-endian TIFF with uncompressed 8-bit RGB pixels. */
+private fun writeTiffRgb8(bitmap: Bitmap, output: java.io.OutputStream) {
+    val width = bitmap.width
+    val height = bitmap.height
+    val pixelBytes = width.toLong() * height.toLong() * 3L
+    require(pixelBytes <= 0xFFFFFFFFL - 256L) { "Gambar terlalu besar untuk TIFF klasik." }
+
+    val entryCount = 11
+    val ifdOffset = 8
+    val bitsOffset = ifdOffset + 2 + entryCount * 12 + 4
+    val pixelOffset = bitsOffset + 6
+    val rowBytes = width * 3
+    val pixels = IntArray(width)
+    val row = ByteArray(rowBytes)
+
+    fun u16(v: Int) { output.write(v and 0xFF); output.write((v ushr 8) and 0xFF) }
+    fun u32(v: Long) {
+        output.write((v and 0xFF).toInt())
+        output.write(((v ushr 8) and 0xFF).toInt())
+        output.write(((v ushr 16) and 0xFF).toInt())
+        output.write(((v ushr 24) and 0xFF).toInt())
+    }
+    fun entry(tag: Int, type: Int, count: Long, value: Long) {
+        u16(tag); u16(type); u32(count); u32(value)
+    }
+
+    output.write('I'.code); output.write('I'.code); u16(42); u32(ifdOffset.toLong())
+    u16(entryCount)
+    entry(256, 4, 1, width.toLong())
+    entry(257, 4, 1, height.toLong())
+    entry(258, 3, 3, bitsOffset.toLong())
+    entry(259, 3, 1, 1)
+    entry(262, 3, 1, 2)
+    entry(273, 4, 1, pixelOffset.toLong())
+    entry(277, 3, 1, 3)
+    entry(278, 4, 1, height.toLong())
+    entry(279, 4, 1, pixelBytes)
+    entry(284, 3, 1, 1)
+    entry(274, 3, 1, 1)
+    u32(0)
+    u16(8); u16(8); u16(8)
+
+    for (y in 0 until height) {
+        bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
+        var p = 0
+        for (x in 0 until width) {
+            val color = pixels[x]
+            row[p++] = ((color ushr 16) and 0xFF).toByte()
+            row[p++] = ((color ushr 8) and 0xFF).toByte()
+            row[p++] = (color and 0xFF).toByte()
+        }
+        output.write(row)
+    }
+}
+
 
 @Composable
 fun App() {
@@ -95,6 +169,7 @@ fun App() {
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var starsOnly by remember { mutableStateOf(false) }
+    var exportFormat by remember { mutableStateOf(ExportFormat.PNG) }
     var showOriginal by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf(Profile.SEIMBANG) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -219,17 +294,33 @@ fun App() {
                 Spacer(Modifier.width(8.dp))
                 Text("Tampilkan gambar asli")
             }
+            Text("FORMAT EKSPOR", style = MaterialTheme.typography.labelLarge, color = Color(0xFF63D6E5), fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExportFormat.values().forEach { format ->
+                    FilterChip(
+                        selected = exportFormat == format,
+                        onClick = { exportFormat = format },
+                        label = { Text(format.label) }
+                    )
+                }
+            }
             Button(
                 onClick = {
+                    val image = result ?: return@Button
+                    val selectedFormat = exportFormat
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) {
-                            saveToGallery(ctx, result!!, "starless_${System.currentTimeMillis()}")
+                        try {
+                            val ok = withContext(Dispatchers.IO) {
+                                saveToGallery(ctx, image, "starremover_${System.currentTimeMillis()}", selectedFormat)
+                            }
+                            Toast.makeText(ctx, if (ok) "Tersimpan sebagai ${selectedFormat.label} di Pictures/StarRemover" else "Gagal menyimpan", Toast.LENGTH_LONG).show()
+                        } catch (e: Throwable) {
+                            Toast.makeText(ctx, "Ekspor gagal: ${e.message}", Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(ctx, if (ok) "Tersimpan di Pictures/StarRemover" else "Gagal menyimpan", Toast.LENGTH_LONG).show()
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Simpan hasil (PNG)") }
+            ) { Text("Ekspor hasil · ${exportFormat.label}") }
         }
     }
 }
